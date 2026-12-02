@@ -101,10 +101,10 @@ jobs:
             "$RUNNER_TEMP/aligned.apk"
           rm -f "dist/$APK.idsig"
 
-          # The line's prefix differs between apksigner versions ("Signer #1" or
-          # "Signer (minSdkVersion=…)"), so match on the part that does not.
+          # The line's prefix differs between apksigner versions ("Signer #1",
+          # "V3.0 Signer:"), so match on the part that does not.
           "$build_tools/apksigner" verify --print-certs "dist/$APK" | tee "$RUNNER_TEMP/certs.txt"
-          got="$(sed -n 's/^Signer.* certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt" | sort -u)"
+          got="$(sed -n 's/^.*Signer.* certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt" | sort -u)"
           if [ "$got" != "$EXPECTED_SHA256" ]; then
             echo "certificate mismatch: expected $EXPECTED_SHA256, got ${got:-<none>}" >&2
             exit 1
