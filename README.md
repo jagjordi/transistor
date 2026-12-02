@@ -15,6 +15,13 @@ You can install Transistor via F-Droid or IzzyOnDroid.
 
 [<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="80">](https://f-droid.org/repository/browse/?fdid=org.y20k.transistor) [<img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid" height="80">](https://apt.izzysoft.de/packages/org.y20k.transistor/)
 
+### This fork (with timeshift)
+F-Droid and IzzyOnDroid carry the original app. To install this fork and get its updates, add it to [Obtainium](https://obtainium.imranr.dev/):
+
+[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="80">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/jagjordi/transistor)
+
+Or add `https://github.com/jagjordi/transistor` as an app source in Obtainium by hand. The fork uses the same app ID as the original but a different signing key, so uninstall the F-Droid or IzzyOnDroid version first.
+
 ## Verify APK
 APKs published on Codeberg Releases are signed with the following certificate.
 
