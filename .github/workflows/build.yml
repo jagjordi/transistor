@@ -7,7 +7,6 @@
 # Repository secrets:
 #   SIGNING_KEYSTORE_BASE64    the PKCS12 keystore, base64-encoded
 #   SIGNING_KEYSTORE_PASSWORD  its password (also the key password)
-#   SIGNING_KEY_ALIAS          the key alias
 #
 # Without the secrets (e.g. a pull request from another fork) the build still
 # runs and uploads the unsigned APK.
@@ -39,14 +38,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: jetbrains
           java-version: 21
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Build release APK
         run: ./gradlew assembleRelease
@@ -69,7 +68,6 @@ jobs:
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           APK: ${{ steps.name.outputs.apk }}
           MAPPING: ${{ steps.name.outputs.mapping }}
         run: |
@@ -96,22 +94,24 @@ jobs:
           "$build_tools/apksigner" sign \
             --ks "$keystore" \
             --ks-type PKCS12 \
-            --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-key-alias transistor \
             --ks-pass env:SIGNING_KEYSTORE_PASSWORD \
             --key-pass env:SIGNING_KEYSTORE_PASSWORD \
             --out "dist/$APK" \
             "$RUNNER_TEMP/aligned.apk"
           rm -f "dist/$APK.idsig"
 
-          got="$("$build_tools/apksigner" verify --print-certs "dist/$APK" \
-            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          # The line's prefix differs between apksigner versions ("Signer #1" or
+          # "Signer (minSdkVersion=…)"), so match on the part that does not.
+          "$build_tools/apksigner" verify --print-certs "dist/$APK" | tee "$RUNNER_TEMP/certs.txt"
+          got="$(sed -n 's/^Signer.* certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt" | sort -u)"
           if [ "$got" != "$EXPECTED_SHA256" ]; then
             echo "certificate mismatch: expected $EXPECTED_SHA256, got ${got:-<none>}" >&2
             exit 1
           fi
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: transistor-release
           path: dist/
