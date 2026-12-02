@@ -1,0 +1,129 @@
+# Builds the release APK, signs it with this fork's key and, for a version tag,
+# publishes it as a GitHub release (the source Obtainium installs from).
+#
+# Gradle builds unsigned and apksigner signs afterwards, as tools/release.sh
+# does, so app/build.gradle.kts stays free of signing config.
+#
+# Repository secrets:
+#   SIGNING_KEYSTORE_BASE64    the PKCS12 keystore, base64-encoded
+#   SIGNING_KEYSTORE_PASSWORD  its password (also the key password)
+#   SIGNING_KEY_ALIAS          the key alias
+#
+# Without the secrets (e.g. a pull request from another fork) the build still
+# runs and uploads the unsigned APK.
+
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The certificate every release of this fork is signed with. A mismatch means
+  # the wrong key, and users could not upgrade, so the job fails.
+  EXPECTED_SHA256: 7e2d93e30d254ace69b5a81b304bd306acd1b572263ae98ed27e967fcc22baa7
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: jetbrains
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease
+
+      - name: Name the APK
+        id: name
+        run: |
+          version="$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)"
+          [ -n "$version" ] || { echo "could not read versionName" >&2; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            label="${GITHUB_REF_NAME#v}"
+          else
+            label="$version-$(git rev-parse --short HEAD)"
+          fi
+          echo "apk=transistor-app-release-$label.apk" >> "$GITHUB_OUTPUT"
+          echo "mapping=transistor-app-release-mapping-$label.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Sign
+        id: sign
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          APK: ${{ steps.name.outputs.apk }}
+          MAPPING: ${{ steps.name.outputs.mapping }}
+        run: |
+          out=app/build/outputs/apk/release
+          unsigned="$out/app-release-unsigned.apk"
+          [ -f "$unsigned" ] || { echo "no unsigned APK at $unsigned" >&2; exit 1; }
+          mkdir dist
+          cp app/build/outputs/mapping/release/mapping.txt "dist/$MAPPING"
+
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "::warning::No signing secrets available; uploading the unsigned APK."
+            cp "$unsigned" "dist/${APK%.apk}-unsigned.apk"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          build_tools="$ANDROID_HOME/build-tools/$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          keystore="$RUNNER_TEMP/release.p12"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          trap 'rm -f "$keystore"' EXIT
+
+          # Alignment has to happen before signing; apksigner only preserves it.
+          "$build_tools/zipalign" -P 16 -f 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$build_tools/apksigner" sign \
+            --ks "$keystore" \
+            --ks-type PKCS12 \
+            --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_KEYSTORE_PASSWORD \
+            --key-pass env:SIGNING_KEYSTORE_PASSWORD \
+            --out "dist/$APK" \
+            "$RUNNER_TEMP/aligned.apk"
+          rm -f "dist/$APK.idsig"
+
+          got="$("$build_tools/apksigner" verify --print-certs "dist/$APK" \
+            | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          if [ "$got" != "$EXPECTED_SHA256" ]; then
+            echo "certificate mismatch: expected $EXPECTED_SHA256, got ${got:-<none>}" >&2
+            exit 1
+          fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transistor-release
+          path: dist/
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        if: github.ref_type == 'tag' && steps.sign.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.name.outputs.apk }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "dist/$APK" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes

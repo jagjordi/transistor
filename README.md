@@ -22,6 +22,12 @@ F-Droid and IzzyOnDroid carry the original app. To install this fork and get its
 
 Or add `https://github.com/jagjordi/transistor` as an app source in Obtainium by hand. The fork uses the same app ID as the original but a different signing key, so uninstall the F-Droid or IzzyOnDroid version first.
 
+APKs published on this fork's [GitHub Releases](https://github.com/jagjordi/transistor/releases) are built by GitHub Actions and signed with the following certificate.
+
+```
+SHA-256: 7E:2D:93:E3:0D:25:4A:CE:69:B5:A8:1B:30:4B:D3:06:AC:D1:B5:72:26:3A:E9:8E:D2:7E:96:7F:CC:22:BA:A7
+```
+
 ## Verify APK
 APKs published on Codeberg Releases are signed with the following certificate.
 
