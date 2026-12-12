@@ -282,10 +282,10 @@ abstract class BasePlayerService: MediaLibraryService() {
     /* Creates the timeshift buttons - the system media controls only have room for the first two */
     private fun createTimeshiftButtons(): ImmutableList<CommandButton> {
         return ImmutableList.of(
-            createTimeshiftButton(Keys.CMD_TIMESHIFT_SKIP_BACK, R.drawable.ic_player_extended_skip_back_30_24dp, R.string.descr_expanded_player_timeshift_skip_back_button),
-            createTimeshiftButton(Keys.CMD_TIMESHIFT_START_OF_HOUR, R.drawable.ic_player_extended_start_of_hour_24dp, R.string.descr_expanded_player_timeshift_hour_button),
-            createTimeshiftButton(Keys.CMD_TIMESHIFT_SKIP_FORWARD, R.drawable.ic_player_extended_skip_forward_30_24dp, R.string.descr_expanded_player_timeshift_skip_forward_button),
-            createTimeshiftButton(Keys.CMD_TIMESHIFT_GO_LIVE, R.drawable.ic_player_extended_live_24dp, R.string.player_sheet_timeshift_live)
+            createTimeshiftButton(Keys.CMD_TIMESHIFT_SKIP_BACK, R.drawable.ic_notification_skip_back_30_36dp, R.string.descr_expanded_player_timeshift_skip_back_button),
+            createTimeshiftButton(Keys.CMD_TIMESHIFT_START_OF_HOUR, R.drawable.ic_notification_start_of_hour_36dp, R.string.descr_expanded_player_timeshift_hour_button),
+            createTimeshiftButton(Keys.CMD_TIMESHIFT_SKIP_FORWARD, R.drawable.ic_notification_skip_forward_30_36dp, R.string.descr_expanded_player_timeshift_skip_forward_button),
+            createTimeshiftButton(Keys.CMD_TIMESHIFT_GO_LIVE, R.drawable.ic_notification_live_36dp, R.string.player_sheet_timeshift_live)
         )
     }
 

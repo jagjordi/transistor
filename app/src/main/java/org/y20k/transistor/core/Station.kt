@@ -22,6 +22,7 @@ import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import org.y20k.transistor.Keys
 import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 
@@ -85,13 +86,15 @@ data class Station (@Expose val uuid: String = UUID.randomUUID().toString(),
 
     /* Get the correct Mime type - used for building a MediaItem  */
     fun getMediaType(): String {
-        if (Keys.MIME_TYPES_MPEG.contains(streamContent)) {
+        // servers do not agree on upper and lower case (e.g. "application/x-mpegURL")
+        val contentType: String = streamContent.lowercase(Locale.ROOT)
+        if (Keys.MIME_TYPES_MPEG.contains(contentType)) {
             return MimeTypes.AUDIO_MPEG
-        } else if (Keys.MIME_TYPES_AAC.contains(streamContent)) {
+        } else if (Keys.MIME_TYPES_AAC.contains(contentType)) {
             return MimeTypes.AUDIO_AAC
-        } else if (Keys.MIME_TYPES_HLS.contains(streamContent)) {
+        } else if (Keys.MIME_TYPES_HLS.contains(contentType)) {
             return MimeTypes.APPLICATION_M3U8
-        } else if (Keys.MIME_TYPES_M3U.contains(streamContent) || getStreamUri().substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
+        } else if (Keys.MIME_TYPES_M3U.contains(contentType) || getStreamUri().substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
             // some servers (e.g. the BBC) deliver HLS streams with the mime type of a plain M3U playlist - a stream address that points to a playlist can only be played as HLS
             return MimeTypes.APPLICATION_M3U8
         } else {
