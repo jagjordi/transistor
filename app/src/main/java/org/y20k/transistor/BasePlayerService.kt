@@ -75,10 +75,12 @@ import kotlinx.coroutines.launch
 import org.y20k.transistor.core.Collection
 import org.y20k.transistor.helpers.AudioHelper
 import org.y20k.transistor.helpers.CollectionHelper
+import org.y20k.transistor.helpers.DateTimeHelper
 import org.y20k.transistor.helpers.FileHelper
 import org.y20k.transistor.helpers.PreferencesHelper
 import org.y20k.transistor.helpers.TimeshiftHelper
 import java.util.Date
+import java.util.concurrent.CopyOnWriteArraySet
 
 
 /*
@@ -104,6 +106,9 @@ abstract class BasePlayerService: MediaLibraryService() {
     private lateinit var metadataHistory: MutableList<String>
     private var playbackRestartCounter: Int = 0
     private var playLastStation: Boolean = false
+    private var timeshiftButtonsShown: Boolean = false
+    private var timeshiftDelayText: String? = null
+    private val forwardedPlayerListeners: CopyOnWriteArraySet<Player.Listener> = CopyOnWriteArraySet()
     var bufferSizeMultiplier: Int = PreferencesHelper.loadBufferSizeMultiplier()
 
 
@@ -261,6 +266,54 @@ abstract class BasePlayerService: MediaLibraryService() {
         }
         // store timer state
         PreferencesHelper.saveSleepTimerRunning(isRunning = false)
+    }
+
+
+    /* Shows or hides the timeshift buttons of media controllers that build their own interface (Android Auto, Android Automotive, the system media controls) */
+    private fun updateTimeshiftButtons() {
+        if (!this::mediaLibrarySession.isInitialized) return
+        val available: Boolean = TimeshiftHelper.isAvailable(player)
+        if (available == timeshiftButtonsShown) return
+        timeshiftButtonsShown = available
+        mediaLibrarySession.setMediaButtonPreferences(if (available) createTimeshiftButtons() else ImmutableList.of())
+    }
+
+
+    /* Creates the timeshift buttons - the system media controls only have room for the first two */
+    private fun createTimeshiftButtons(): ImmutableList<CommandButton> {
+        return ImmutableList.of(
+            createTimeshiftButton(Keys.CMD_TIMESHIFT_SKIP_BACK, R.drawable.ic_notification_skip_back_30_36dp, R.string.descr_expanded_player_timeshift_skip_back_button),
+            createTimeshiftButton(Keys.CMD_TIMESHIFT_START_OF_HOUR, R.drawable.ic_notification_start_of_hour_36dp, R.string.descr_expanded_player_timeshift_hour_button),
+            createTimeshiftButton(Keys.CMD_TIMESHIFT_SKIP_FORWARD, R.drawable.ic_notification_skip_forward_30_36dp, R.string.descr_expanded_player_timeshift_skip_forward_button),
+            createTimeshiftButton(Keys.CMD_TIMESHIFT_GO_LIVE, R.drawable.ic_notification_live_36dp, R.string.player_sheet_timeshift_live)
+        )
+    }
+
+
+    /* Creates a single timeshift button */
+    private fun createTimeshiftButton(command: String, iconResId: Int, displayNameResId: Int): CommandButton {
+        return CommandButton.Builder(CommandButton.ICON_UNDEFINED).apply {
+            setCustomIconResId(iconResId)
+            setDisplayName(getString(displayNameResId))
+            setSessionCommand(SessionCommand(command, Bundle.EMPTY))
+            setSlots(CommandButton.SLOT_OVERFLOW)
+        }.build()
+    }
+
+
+    /* Updates the "behind live" text that media controllers show next to the station name - the delay only changes when the listener seeks or pauses, so it is not updated continuously */
+    private fun updateTimeshiftDelay() {
+        val state: TimeshiftHelper.TimeshiftState? = TimeshiftHelper.getState(player)
+        val delayText: String? = if (state == null || state.isAtLiveEdge) {
+            null
+        } else {
+            getString(R.string.player_sheet_timeshift_behind_live, DateTimeHelper.convertToHoursMinutesAndSeconds(state.behindLiveMs))
+        }
+        if (delayText == timeshiftDelayText) return
+        timeshiftDelayText = delayText
+        // the text is added in getMediaMetadata of the local player - tell the media session to read it again
+        val mediaMetadata: MediaMetadata = player.mediaMetadata
+        forwardedPlayerListeners.forEach { listener -> listener.onMediaMetadataChanged(mediaMetadata) }
     }
 
 
@@ -428,6 +481,10 @@ abstract class BasePlayerService: MediaLibraryService() {
                 builder.add(SessionCommand(Keys.CMD_REQUEST_SLEEP_TIMER_RUNNING, Bundle.EMPTY))
                 builder.add(SessionCommand(Keys.CMD_REQUEST_SLEEP_TIMER_REMAINING, Bundle.EMPTY))
                 builder.add(SessionCommand(Keys.CMD_REQUEST_METADATA_HISTORY, Bundle.EMPTY))
+                builder.add(SessionCommand(Keys.CMD_TIMESHIFT_SKIP_BACK, Bundle.EMPTY))
+                builder.add(SessionCommand(Keys.CMD_TIMESHIFT_SKIP_FORWARD, Bundle.EMPTY))
+                builder.add(SessionCommand(Keys.CMD_TIMESHIFT_START_OF_HOUR, Bundle.EMPTY))
+                builder.add(SessionCommand(Keys.CMD_TIMESHIFT_GO_LIVE, Bundle.EMPTY))
             }.build()
             // let untrusted controllers (third-party widgets, launchers) play, pause and switch stations
             val playerCommands: Player.Commands = if (controller.isTrusted) {
@@ -494,6 +551,22 @@ abstract class BasePlayerService: MediaLibraryService() {
                     val resultBundle = Bundle()
                     resultBundle.putStringArrayList(Keys.EXTRA_METADATA_HISTORY, ArrayList(metadataHistory))
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, resultBundle))
+                }
+                Keys.CMD_TIMESHIFT_SKIP_BACK -> {
+                    TimeshiftHelper.skipBack(player)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                Keys.CMD_TIMESHIFT_SKIP_FORWARD -> {
+                    TimeshiftHelper.skipForward(player)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                Keys.CMD_TIMESHIFT_START_OF_HOUR -> {
+                    TimeshiftHelper.skipToStartOfHour(player)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                Keys.CMD_TIMESHIFT_GO_LIVE -> {
+                    TimeshiftHelper.goLive(player)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
             }
             return super.onCustomCommand(session, controller, customCommand, args)
@@ -723,6 +796,29 @@ abstract class BasePlayerService: MediaLibraryService() {
                 // do not seek past the live edge
                 TimeshiftHelper.skipForward(exoPlayer)
             }
+            override fun seekTo(positionMs: Long) {
+                // seek bar of a media controller: a position at the live edge means "go live"
+                if (TimeshiftHelper.isAvailable(exoPlayer)) TimeshiftHelper.seekTo(exoPlayer, positionMs) else super.seekTo(positionMs)
+            }
+            override fun isCurrentMediaItemLive(): Boolean {
+                // the media session hides position and duration of live streams from the system media controls and from car interfaces - a stream that can be rewound needs to show them to get a seek bar
+                return if (TimeshiftHelper.isAvailable(exoPlayer)) false else super.isCurrentMediaItemLive()
+            }
+            override fun getMediaMetadata(): MediaMetadata {
+                // add the delay to the station name, e.g. "Byte FM · 12:34 behind live"
+                val mediaMetadata: MediaMetadata = super.getMediaMetadata()
+                val delayText: String = timeshiftDelayText ?: return mediaMetadata
+                val stationName: CharSequence? = mediaMetadata.albumTitle
+                return mediaMetadata.buildUpon().setAlbumTitle(if (stationName.isNullOrEmpty()) delayText else "$stationName · $delayText").build()
+            }
+            override fun addListener(listener: Player.Listener) {
+                forwardedPlayerListeners.add(listener)
+                super.addListener(listener)
+            }
+            override fun removeListener(listener: Player.Listener) {
+                forwardedPlayerListeners.remove(listener)
+                super.removeListener(listener)
+            }
         }
         player
     }
@@ -753,6 +849,9 @@ abstract class BasePlayerService: MediaLibraryService() {
             // save collection and player state
             collection = CollectionHelper.savePlaybackState(this@BasePlayerService, collection, currentMediaId, isPlaying)
             //updatePlayerState(station, playbackState)
+
+            // the delay grows while playback is paused
+            updateTimeshiftDelay()
 
             if (isPlaying) {
                 // restart the sleep time if there is still time on the clock
@@ -805,6 +904,18 @@ abstract class BasePlayerService: MediaLibraryService() {
                         // handlePlaybackChange(PlaybackStateCompat.STATE_PAUSED)
                     }
                 }
+            }
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            super.onEvents(player, events)
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                // another station or the live window of the current station became known
+                updateTimeshiftButtons()
+            }
+            if (events.containsAny(Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                // the listener moved within the live window
+                updateTimeshiftDelay()
             }
         }
 

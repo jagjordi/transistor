@@ -29,7 +29,7 @@ SHA-256: 7E:2D:93:E3:0D:25:4A:CE:69:B5:A8:1B:30:4B:D3:06:AC:D1:B5:72:26:3A:E9:8E
 ```
 
 ### Android Auto
-This fork lists your stations in Android Auto (and Android Automotive) under a "Stations" tab, with station images, search, and voice requests like "play Byte FM".
+This fork lists your stations in Android Auto (and Android Automotive) under a "Stations" tab, with station images, search, and voice requests like "play Byte FM". Streams that can be rewound get a seek bar, buttons for 30 seconds back and forward, start of the hour and back to live, and show how far behind live they are playing.
 
 Android Auto hides apps that were not installed from Google Play. To see Transistor in the car, open the Android Auto settings on the phone, tap "Version" ten times to unlock the developer settings, and enable "Unknown sources" there. (Obtainium users with Shizuku can instead enable "Set Google Play as installation source".)
 
