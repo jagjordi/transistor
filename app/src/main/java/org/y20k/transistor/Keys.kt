@@ -125,6 +125,7 @@ object Keys {
 
     // media browser
     const val MEDIA_BROWSER_ROOT = "__ROOT__"
+    const val MEDIA_BROWSER_STATIONS = "__STATIONS__"
     const val MEDIA_BROWSER_ROOT_RECENT = "__RECENT__"
     const val MEDIA_BROWSER_ROOT_EMPTY = "@empty@"
 

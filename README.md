@@ -28,6 +28,11 @@ APKs published on this fork's [GitHub Releases](https://github.com/jagjordi/tran
 SHA-256: 7E:2D:93:E3:0D:25:4A:CE:69:B5:A8:1B:30:4B:D3:06:AC:D1:B5:72:26:3A:E9:8E:D2:7E:96:7F:CC:22:BA:A7
 ```
 
+### Android Auto
+This fork lists your stations in Android Auto (and Android Automotive) under a "Stations" tab, with station images, search, and voice requests like "play Byte FM".
+
+Android Auto hides apps that were not installed from Google Play. To see Transistor in the car, open the Android Auto settings on the phone, tap "Version" ten times to unlock the developer settings, and enable "Unknown sources" there. (Obtainium users with Shizuku can instead enable "Set Google Play as installation source".)
+
 ## Verify APK
 APKs published on Codeberg Releases are signed with the following certificate.
 

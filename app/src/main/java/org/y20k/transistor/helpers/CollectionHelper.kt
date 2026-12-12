@@ -38,6 +38,7 @@ import org.y20k.transistor.core.Station
 import org.y20k.transistor.search.RadioBrowserResult
 import java.io.File
 import java.net.URL
+import java.text.Normalizer
 import java.util.Calendar
 import java.util.Date
 import java.util.GregorianCalendar
@@ -344,6 +345,8 @@ object CollectionHelper {
             } else {
                 setArtworkData(UiHelper.getDefaultStationImageAsByteArray(context), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
             }
+            // car interfaces (Android Auto, Android Automotive) load the image of the playing station from its address
+            setArtworkUri(StationImageProvider.getImageUri(context, station, small = false))
             // keep original artwork URI for being included in Cast metadata
             val extras = Bundle()
             extras.putString(Keys.KEY_ORIGINAL_ARTWORK_URI, station.remoteImageLocation)
@@ -374,13 +377,87 @@ object CollectionHelper {
     }
 
 
-    /* Returns the children stations under under root (simple media library structure: root > stations) */
-    fun getChildren(context: Context, collection: Collection): List<MediaItem> {
-        val mediaItems: MutableList<MediaItem> = mutableListOf()
-        collection.stations.forEach { station ->
-            mediaItems.add(buildMediaItem(context, station))
+    /* Creates the Stations folder item for the browser - car interfaces only show folders at the top level and display them as tabs */
+    fun getStationsFolderItem(context: Context): MediaItem {
+        return MediaItem.Builder().apply {
+            setMediaId(Keys.MEDIA_BROWSER_STATIONS)
+            setMediaMetadata(
+                MediaMetadata.Builder(). apply {
+                    setTitle(context.getString(R.string.media_browser_stations))
+                    setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS)
+                    setIsBrowsable(true)
+                    setIsPlayable(false)
+                }.build())
+        }.build()
+    }
+
+
+    /* Creates a lightweight MediaItem for a single radio station - used in the browser, where the image is referenced instead of being embedded */
+    fun buildBrowserItem(context: Context, station: Station): MediaItem {
+        val mediaMetadata = MediaMetadata.Builder().apply {
+            setTitle(station.name)
+            setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
+            setIsBrowsable(false)
+            setIsPlayable(true)
+            setArtworkUri(StationImageProvider.getImageUri(context, station, small = true))
+        }.build()
+        return MediaItem.Builder().apply {
+            setMediaId(station.uuid)
+            setMediaMetadata(mediaMetadata)
+        }.build()
+    }
+
+
+    /* Returns the children under given parent (media library structure: root > stations folder > stations) - null if the parent is unknown */
+    fun getChildren(context: Context, collection: Collection, parentId: String): List<MediaItem>? {
+        return when (parentId) {
+            Keys.MEDIA_BROWSER_ROOT -> listOf(getStationsFolderItem(context))
+            Keys.MEDIA_BROWSER_STATIONS -> collection.stations.map { station -> buildBrowserItem(context, station) }
+            else -> null
         }
-        return mediaItems
+    }
+
+
+    /* Returns the stations that match given search query - best matches first */
+    fun searchStations(collection: Collection, query: String): List<Station> {
+        val normalizedQuery: String = normalizeForSearch(query)
+        if (normalizedQuery.isEmpty()) return emptyList()
+        val compactQuery: String = normalizedQuery.replace(" ", "")
+        val queryWords: List<String> = normalizedQuery.split(" ")
+        val matches: MutableList<Pair<Int, Station>> = mutableListOf()
+        collection.stations.forEach { station ->
+            val name: String = normalizeForSearch(station.name)
+            // also compare without spaces - a spoken "byte fm" needs to find "ByteFM"
+            val compactName: String = name.replace(" ", "")
+            val rank: Int = when {
+                name == normalizedQuery || compactName == compactQuery -> 0
+                name.startsWith(normalizedQuery) || compactName.startsWith(compactQuery) -> 1
+                name.contains(normalizedQuery) || compactName.contains(compactQuery) -> 2
+                queryWords.all { word -> name.contains(word) } -> 3
+                else -> -1
+            }
+            if (rank != -1) matches.add(Pair(rank, station))
+        }
+        // sortedBy is stable - stations with the same rank keep their order in the collection
+        return matches.sortedBy { it.first }.map { it.second }
+    }
+
+
+    /* Returns the station to play for given search query (for example from a voice command) - falls back to the last played station */
+    fun getStationForSearchQuery(collection: Collection, query: String): Station? {
+        return searchStations(collection, query).firstOrNull()
+            ?: collection.stations.getOrNull(PreferencesHelper.loadLastPlayedStationPosition())
+            ?: collection.stations.firstOrNull()
+    }
+
+
+    /* Lower-cases a text and strips accents and punctuation */
+    private fun normalizeForSearch(text: String): String {
+        return Normalizer.normalize(text, Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
     }
 
 

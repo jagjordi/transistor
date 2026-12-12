@@ -55,6 +55,8 @@
     <string name="player_sheet_timeshift_live">Live</string>
     <string name="player_sheet_timeshift_behind_live">%1$s behind live</string>
     <string name="player_sheet_button_go_live">Go live</string>
+    <!-- Media Browser (Android Auto) -->
+    <string name="media_browser_stations">Stations</string>
     <!-- Station List -->
     <string name="station_list_button_add_new_station">Add new station</string>
     <string name="station_list_button_settings">Settings</string>

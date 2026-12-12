@@ -243,6 +243,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- serves station images to media browsers like Android Auto - read-only -->
+        <provider
+            android:name=".helpers.StationImageProvider"
+            android:authorities="${applicationId}.stationimages"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <!-- file provider -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -58,10 +58,12 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -324,6 +326,8 @@ abstract class BasePlayerService: MediaLibraryService() {
             collection = FileHelper.readCollection(context)
             // re-initialize player
             initializeMediaItems()
+            // refresh the station list in media browsers like Android Auto
+            mediaLibrarySession.notifyChildrenChanged(Keys.MEDIA_BROWSER_STATIONS, collection.stations.size, /* params= */ null)
 //            // special case: trigger metadata view update for stations that have no metadata
 //            if (player.isPlaying && station.name == getCurrentMetadata()) {
 //                station = CollectionHelper.getStation(collection, station.uuid)
@@ -333,23 +337,64 @@ abstract class BasePlayerService: MediaLibraryService() {
     }
 
 
+    /* Returns the uuid of the station a controller asked for - either by its id (station picked from a list) or by a search query (voice command like "play Byte FM") */
+    private fun getRequestedStationUuid(mediaItem: MediaItem): String {
+        val searchQuery: String? = mediaItem.requestMetadata.searchQuery
+        if (searchQuery != null && CollectionHelper.getStationPosition(collection, mediaItem.mediaId) == -1) {
+            return CollectionHelper.getStationForSearchQuery(collection, searchQuery)?.uuid ?: String()
+        }
+        return mediaItem.mediaId
+    }
+
+
+    /* Returns the requested page of a list of media items */
+    private fun getPage(mediaItems: List<MediaItem>, page: Int, pageSize: Int): List<MediaItem> {
+        if (page < 0 || pageSize < 1) return mediaItems
+        // page * pageSize overflows an Int for the "everything" request (page size = Int.MAX_VALUE)
+        val start: Long = page.toLong() * pageSize.toLong()
+        if (start >= mediaItems.size) return emptyList()
+        val end: Long = minOf(start + pageSize.toLong(), mediaItems.size.toLong())
+        return mediaItems.subList(start.toInt(), end.toInt())
+    }
+
+
     /*
      * Custom MediaLibrarySession Callback that handles player commands
      */
     private inner class CustomMediaLibrarySessionCallback: MediaLibrarySession.Callback {
 
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> {
-            return Futures.immediateFuture(LibraryResult.ofItem(CollectionHelper.getRootItem(), params))
+            // tell car interfaces (Android Auto, Android Automotive) to show folders and stations as lists - station names are too long for a grid
+            val rootExtras: Bundle = Bundle().apply {
+                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+            }
+            val rootParams: LibraryParams = LibraryParams.Builder().setExtras(rootExtras).build()
+            return Futures.immediateFuture(LibraryResult.ofItem(CollectionHelper.getRootItem(), rootParams))
         }
 
         override fun onGetChildren(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            val children: List<MediaItem> = CollectionHelper.getChildren(this@BasePlayerService, collection)
-            return Futures.immediateFuture(LibraryResult.ofItemList(children, params))
+            val children: List<MediaItem> = CollectionHelper.getChildren(this@BasePlayerService, collection, parentId)
+                ?: return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+            return Futures.immediateFuture(LibraryResult.ofItemList(getPage(children, page, pageSize), params))
+        }
+
+        override fun onSearch(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
+            // the stations are held in memory - searching them is instant, so only the number of results is reported here and onGetSearchResult searches again
+            session.notifySearchResultChanged(browser, query, CollectionHelper.searchStations(collection, query).size, params)
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int, params: LibraryParams?): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val results: List<MediaItem> = CollectionHelper.searchStations(collection, query).map { station ->
+                CollectionHelper.buildBrowserItem(this@BasePlayerService, station)
+            }
+            return Futures.immediateFuture(LibraryResult.ofItemList(getPage(results, page, pageSize), params))
         }
 
         override fun onAddMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>): ListenableFuture<List<MediaItem>> {
             val updatedMediaItems: List<MediaItem> = mediaItems.map { mediaItem ->
-                CollectionHelper.getStationItem(this@BasePlayerService, collection, mediaItem.mediaId)
+                CollectionHelper.getStationItem(this@BasePlayerService, collection, getRequestedStationUuid(mediaItem))
             }
             return Futures.immediateFuture(updatedMediaItems)
         }
@@ -357,7 +402,7 @@ abstract class BasePlayerService: MediaLibraryService() {
         override fun onSetMediaItems(mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             // replace the requested station with the whole collection, so that skip to next/previous can move between stations
             val requestedMediaItem: MediaItem? = mediaItems.getOrNull(startIndex) ?: mediaItems.firstOrNull()
-            val stationPosition: Int = CollectionHelper.getStationPosition(collection, requestedMediaItem?.mediaId ?: String())
+            val stationPosition: Int = if (requestedMediaItem != null) CollectionHelper.getStationPosition(collection, getRequestedStationUuid(requestedMediaItem)) else -1
             if (stationPosition == -1) {
                 // station is not part of the collection - keep the request as it is
                 return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
@@ -367,7 +412,11 @@ abstract class BasePlayerService: MediaLibraryService() {
         }
 
         override fun onGetItem(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String): ListenableFuture<LibraryResult<MediaItem>> {
-            val item: MediaItem = CollectionHelper.getStationItem(this@BasePlayerService, collection, mediaId)
+            val item: MediaItem = when (mediaId) {
+                Keys.MEDIA_BROWSER_ROOT -> CollectionHelper.getRootItem()
+                Keys.MEDIA_BROWSER_STATIONS -> CollectionHelper.getStationsFolderItem(this@BasePlayerService)
+                else -> CollectionHelper.getStationItem(this@BasePlayerService, collection, mediaId)
+            }
             return Futures.immediateFuture(LibraryResult.ofItem(item, /* params= */ null))
         }
 
@@ -401,7 +450,8 @@ abstract class BasePlayerService: MediaLibraryService() {
         }
 
         override fun onSubscribe(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, params: LibraryParams?): ListenableFuture<LibraryResult<Void>> {
-            val children: List<MediaItem> = CollectionHelper.getChildren(this@BasePlayerService, collection)
+            val children: List<MediaItem> = CollectionHelper.getChildren(this@BasePlayerService, collection, parentId)
+                ?: return Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
             session.notifyChildrenChanged(browser, parentId, children.size, params)
             return Futures.immediateFuture(LibraryResult.ofVoid())
         }
