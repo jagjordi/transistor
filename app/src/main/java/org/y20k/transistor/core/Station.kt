@@ -91,6 +91,9 @@ data class Station (@Expose val uuid: String = UUID.randomUUID().toString(),
             return MimeTypes.AUDIO_AAC
         } else if (Keys.MIME_TYPES_HLS.contains(streamContent)) {
             return MimeTypes.APPLICATION_M3U8
+        } else if (Keys.MIME_TYPES_M3U.contains(streamContent) || getStreamUri().substringBefore("?").endsWith(".m3u8", ignoreCase = true)) {
+            // some servers (e.g. the BBC) deliver HLS streams with the mime type of a plain M3U playlist - a stream address that points to a playlist can only be played as HLS
+            return MimeTypes.APPLICATION_M3U8
         } else {
             return MimeTypes.AUDIO_UNKNOWN
         }
